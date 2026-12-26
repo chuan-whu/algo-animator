@@ -7,13 +7,15 @@
    - `references/algorithm-fidelity.md`（**最高优先级**：数学真实性、源码/公式/文案一致、实测指标不造假、数学断言）
    - `references/storyboard.md`（通用教学分镜与单点推演法则）
    - `references/design-system.md`（白底学术 PPT 风 + 4 种灵活教学布局）
-   - `references/player-contract.md`（6 项播放器契约、交互模式 vs `?export=1` 视频模式分离、`data-algo-canvas`）
+   - `references/player-contract.md`（scene.js 接口、公共组件、6 项播放器契约及纯画布模式）
    - `references/visual-qa.md`（双模式双分辨率视觉验收标准）
 2. **`skills/pdf/SKILL.md`（论文读取辅助）**：当用户仅提供论文 PDF 而无源码时，先用此技能准确提取公式、符号与算法框。
 3. **`skills/frontend-design/SKILL.md`（审美参考）**：用于打磨排版与动效质感，但**数学准确性与投影可读性始终优先于视觉装饰**。
 
 ## 统一工具链（全部通过 `uv run python` 运行）
 - **生成真实轨迹**：`uv run python works/<slug>/trace.py`
+- **数学与参考验证**：`uv run python skills/algo-animator/scripts/verify_trace.py works/<slug>/trace.json`。有独立结果时按算法选择 `--reference` 和 `--compare` 或 `--partition`。
+- **新作品构建**：按受众设计静帧，复用 `skills/algo-animator/assets/` 下的播放器、绘图组件与模板。写好作品自己的 `scene.js` 后执行 `uv run python skills/algo-animator/scripts/build_html.py works/<slug> --mode academic`。旧版自包含页面可以直接验收。
 - **全面自动验收与关键帧总览**：
   ```bash
   uv run python skills/algo-animator/scripts/verify_html.py works/<slug>/index.html \
@@ -31,4 +33,4 @@
 1. **数学与呈现一致**：代码实际执行路径、公式、伪代码、图注、数值必须 100% 一致；严禁用前端插值冒充实测指标。
 2. **真离线单文件**：生成的 `index.html` 不得发出任何外部网络请求（零 CDN 依赖），双击即可离线运行。
 3. **双模式纯净**：`?export=1` 视频导出模式必须隐藏不可点击的播放/切换按钮，并禁用非时间轴驱动的 CSS 过渡。
-4. **先验再导**：必须先通过 `verify_html.py`（零 JS 报错、双视口零溢出、确定性通过）并目检 `contact_sheet.png` 与关键帧后，再运行 `export_video.py`。
+4. **先验再导**：必须先通过 `verify_html.py`（零 JS 报错、双视口零溢出、确定性通过）并目检 `contact_sheet.png`、`timeline.png` 与关键帧后，再运行 `export_video.py`。裁切前另验 `--canvas-only` 分支。

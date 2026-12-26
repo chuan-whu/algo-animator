@@ -1,56 +1,27 @@
 ---
 name: algo-animator
-description: 将科研或经典算法转化为高审美、数学严谨的单文件可交互 HTML 动画，并确定性导出面向 PowerPoint 的 1080p MP4 视频、纯画布无字版视频、高清 GIF 与关键帧 PNG。当用户要求把某个算法、论文方法或数据结构做成交互动画、教学演示网页或讲解视频时调用。
+description: 用论文、代码、伪代码或算法名称制作科研教学动画，生成可离线交互的单文件 HTML、关键帧，并按需导出 PPT 视频和 GIF。也用于复核已有算法动画的数学轨迹、镜头和播放器。
 ---
 
-# 算法可视化动画制作工作流（`algo-animator`）
+# AlgoAnimator
 
-本 Skill 采用 **「一套状态机 HTML，双模式呈现（交互网页 / 纯净视频），多形态导出（完整 MP4 / 纯画布 MP4 / 高清 GIF / 关键帧总览）」** 架构。
+在项目根目录执行命令，Python 统一使用 `uv run`。数学正确性优先于视觉效果。保留用户指定的实现、受众、审批点和交付格式。作品放在 `works/<slug>/`。以下以 PowerShell 的 `$w` 指向该目录，`$s = 'skills/algo-animator/scripts'`。
 
-> **优先级铁律**：**数学与代码真实性 (`references/algorithm-fidelity.md`) > 教学清晰度与投影可读性 (`references/visual-qa.md`) > 视觉装饰审美 (`skills/frontend-design`)**。
+## 研究和教学设计
 
----
+1. **确认算法版本**。读 [真实性规范](references/algorithm-fidelity.md)，先看用户给出的源码、参数和论文。只有 PDF 时用项目 pdf 技能提取公式和伪代码。遇到同名算法或论文与实现分歧，注明采用的口径和影响。
+2. **定位理解难点**。读 [教学分镜](references/storyboard.md)。明确观众看完能回答的一个问题，识别最容易误解的一步，选择适合的演示模式。
+3. **设计输入**。优先使用用户数据。合成数据要能显露目标现象，记录生成方式、种子、选择理由和局限；对照实验保持其他条件一致。
+4. **计算轨迹**。编写作品的 `trace.py`，运行 `uv run python "$w/trace.py"`。保存真实坐标、关键决策、完整指标和来源。用代码断言算法特有的不变量。
+5. **独立核对**。运行 `uv run python "$s/verify_trace.py" "$w/trace.json"`。有参考实现时在相同输入上独立运行，以 `--reference` 加 `--compare` 或 `--partition` 比较可检查的中间量或结果。不得用自身输出伪造参考。没有参考时报告实际验证范围。
 
-## 标准 5 步流水线
+## 分镜和实现
 
-### 第 1 步：核实算法原理与教学分镜（`works/<slug>/storyboard.md`）
-先阅读 `references/algorithm-fidelity.md` 与 `references/storyboard.md`。
-- 若用户提供本地源码，**必须先读源码核实真实步骤、公式与参数**；若用户仅提供 PDF 论文，调用 `skills/pdf/SKILL.md` 提取原论文公式与算法伪代码框。
-- 为每个阶段回答 5 个教学问题（见 `references/storyboard.md`），并**明确选出 1 个具有解释力的真实代表样本/节点做局部机理推演**。
-- 根据内容密度决定各阶段时长与总时长（不必机械写死 24 秒）。
+6. **确定分镜**。根据实算数据选出代表样本和必要的反例，在作品的 `storyboard.md` 记录因果链、阶段时长、聚焦对象和证据。仅修复已有作品时沿用已有资料。
+7. **先看静帧**。读 [设计体系](references/design-system.md) 和 [播放器与组件接口](references/player-contract.md)。先确定最拥挤、最关键和最终三个状态，按真实数据排版，渲染检查后再加过渡。可用 frontend-design 提升质感。
+8. **实现动画**。新作品优先只写 `scene.js`，引用公共组件，执行 `uv run python "$s/build_html.py" $w --mode academic`。按用途选择模板。允许定制特殊几何或旧页面，保持播放器契约、离线单文件和可读完整轨迹。修改源数据或场景后重新构建。过渡只改变视觉呈现，读数始终取自实测记录。
 
-### 第 2 步：真实算法轨迹计算与数学断言（`works/<slug>/trace.py` → `trace.json`）
-- 编写 `works/<slug>/trace.py` 并运行 `uv run python works/<slug>/trace.py`：
-  - 优先调用原始算法包或参考源码；独立简化复现时在 `meta` 中显式披露差异；
-  - 记录完整每轮实测指标数组（禁止前端插值伪造精确指标读数）；
-  - 写入 `meta` 溯源信息（来源、版本、随机种子、参数）并通过**核心数学性质断言**（如覆盖约束、归一化、几何残差 `< 1e-6`）。
+## 验收和输出
 
-### 第 3 步：编写单文件可交互 HTML（`works/<slug>/index.html`）
-先阅读 `references/design-system.md` 与 `references/player-contract.md`（参考 `skills/frontend-design/SKILL.md` 提升质感，但不得违背白底学术规范与数学真实性）。
-- **单文件真离线自包含**：所有数据内联进 `<script>`，零外部 CDN 依赖（`verify_html.py` 会拦截外部网络请求）。
-- **按算法内容选用合适布局**（主画布+侧栏、全画布+局部标注、双画布同步对照、主画布+局部放大），避免所有算法套用同一种密集仪表盘。
-- **严格区分交互模式与 `?export=1` 视频模式**：视频模式自动隐藏播放/倍速/点击切换等不可点击按钮，只保留干净的标题、阶段进度条与核心画面；并在主动画容器上标注 `data-algo-canvas` 属性以支持 `--canvas-only` 纯画布导出。
-- **所有指标/参数动态读取自内联 `TRACE`**，杜绝硬编码数字漂移。
-
-### 第 4 步：全面自动验收与视觉自检（必做）
-运行统一 `uv` 验收脚本：
-```bash
-uv run python skills/algo-animator/scripts/verify_html.py works/<slug>/index.html \
-  --out-dir works/<slug>/keyframes \
-  --trace-json works/<slug>/trace.json
-```
-脚本自动完成：全 6 项契约方法行为验证、交互模式 + `?export=1` 双模式检查、`1280×720` + `1920×1080` 双视口与子容器溢出检查、外部网络拦截（真离线检查）、乱序 `seekProgress` 确定性验证、过渡帧抽查、内联轨迹一致性核验，并生成 `keyframes/contact_sheet.png` 总览图。
-- 随后按 `references/visual-qa.md` 逐张用图像工具检查关键帧与总览图，修正任何重叠、截断或文案不一致后再导出视频。
-
-### 第 5 步：安全逐帧导出 MP4 / 纯画布 MP4 / GIF
-```bash
-# 完整讲解版 MP4 + 高清 GIF（若播放器实现了 totalDuration() 可省略 --duration）
-uv run python skills/algo-animator/scripts/export_video.py works/<slug>/index.html \
-  --mp4 works/<slug>/demo.mp4 \
-  --gif works/<slug>/demo.gif
-
-# 可选：仅裁切主动画画布区，生成适合贴进 PPT 半栏的纯白底无字视频
-uv run python skills/algo-animator/scripts/export_video.py works/<slug>/index.html \
-  --canvas-only --mp4 works/<slug>/demo-canvas.mp4
-```
-导出结束后脚本会自动通过 FFmpeg 校验编码格式（H.264 / `yuv420p`）、分辨率、总帧数并解码抽检首尾帧。
+9. **自动检查后单独目检**。执行 `uv run python "$s/verify_html.py" "$w/index.html" --trace-json "$w/trace.json"`，按 [视觉审查](references/visual-qa.md) 查看总览、过渡帧及单帧。逐条复核图、公式、标签和讲解是否一致。出错回到对应步骤修复并复验。纯画布另加 `--canvas-only --out-dir "$w/keyframes/canvas"`。
+10. **交付**。视频按需导出。完成上述检查后运行 `uv run python "$s/export_video.py" "$w/index.html" --mp4 "$w/demo.mp4" --gif "$w/demo.gif"`。半栏用 `--canvas-only --mp4 "$w/demo-canvas.mp4"`。抽看成片首、中、尾帧和教学难点。报告文件位置、模式、时长、来源、简化假设与未验证项。

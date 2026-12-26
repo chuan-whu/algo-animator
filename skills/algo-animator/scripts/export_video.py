@@ -16,17 +16,20 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import math
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import threading
 import time
 from pathlib import Path
 
 import imageio_ffmpeg
+from PIL import Image
 from playwright.sync_api import sync_playwright
+
+from verify_html import locate_canvas_clip, offline, wait_for_player
 
 FREEZE_CSS = """
 *, *::before, *::after {
@@ -48,10 +51,12 @@ def drain_stderr(pipe, sink: list[str]) -> None:
         pass
 
 
-def verify_media(ffmpeg: str, media_path: Path) -> dict[str, str]:
-    # Decode full stream to null to confirm zero corrupt frames + extract stream info
+def verify_media(ffmpeg: str, media_path: Path, size: tuple[int, int], frames: int,
+                 fps: int, duration: float) -> dict:
+    """完整解码并校验实际输出，GIF 的时间单位为 10 ms。"""
     probe = subprocess.run(
-        [ffmpeg, "-v", "info", "-i", str(media_path), "-f", "null", "-"],
+        [ffmpeg, "-xerror", "-nostats", "-progress", "pipe:1", "-i", str(media_path),
+         "-map", "0:v:0", "-fps_mode", "passthrough", "-f", "null", "-"],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -64,31 +69,29 @@ def verify_media(ffmpeg: str, media_path: Path) -> dict[str, str]:
         if "Video:" in line:
             info_line = line.strip()
             break
-    return {"file": str(media_path), "stream": info_line}
-
-
-def locate_canvas_clip(page) -> dict[str, float]:
-    box = page.evaluate(
-        """() => {
-            const candidates = [
-                document.querySelector('[data-algo-canvas]'),
-                document.getElementById('canvasWrap'),
-                document.querySelector('.canvas-wrap'),
-                document.querySelector('canvas'),
-                document.querySelector('svg'),
-            ].filter(Boolean);
-            for (const el of candidates) {
-                const r = el.getBoundingClientRect();
-                if (r.width >= 200 && r.height >= 150) {
-                    return { x: Math.max(0, r.left), y: Math.max(0, r.top), width: r.width, height: r.height };
-                }
-            }
-            return null;
-        }"""
-    )
-    if not box:
-        raise RuntimeError("Could not locate main canvas element for --canvas-only (add data-algo-canvas='true').")
-    return box
+    progress = dict(line.split("=", 1) for line in probe.stdout.splitlines() if "=" in line)
+    actual = int(progress.get("frame", -1))
+    seconds = int(progress.get("out_time_us", -1)) / 1e6
+    if media_path.suffix == ".gif":
+        with Image.open(media_path) as im:
+            if im.format != "GIF" or im.size != size or im.n_frames != actual:
+                raise RuntimeError(f"GIF size/frame mismatch: {im.size} / {actual}")
+            ms = 0
+            for i in range(actual):
+                im.seek(i)
+                ms += im.info["duration"]
+        seconds = ms / 1000
+        tolerance = 0.011 + 0.5 / fps
+    else:
+        w, h = size
+        rate = re.search(r"([\d.]+) fps", info_line)
+        if not ("Video: h264 " in info_line and " yuv420p" in info_line and
+                re.search(rf"\b{w}x{h}\b", info_line) and rate and float(rate[1]) == fps):
+            raise RuntimeError(f"Expected H.264 yuv420p {w}x{h} @ {fps}fps, got {info_line}")
+        tolerance = 0.001
+    if actual != frames or abs(seconds - duration) > tolerance:
+        raise RuntimeError(f"Expected {frames} frames / {duration:.4f}s, got {actual} / {seconds:.4f}s")
+    return {"file": str(media_path), "stream": info_line, "frames": actual, "duration": seconds}
 
 
 def export_video(
@@ -105,6 +108,13 @@ def export_video(
     canvas_only: bool = False,
 ) -> None:
     ffmpeg = find_ffmpeg()
+    if min(width, height, fps, gif_width, gif_fps) <= 0 or not math.isfinite(scale) or scale <= 0:
+        raise ValueError("Size, scale and frame rates must be positive")
+    if gif_path and gif_fps > 50:
+        raise ValueError("GIF requires at least 20 ms per frame")
+    for target, suffix in [(mp4_path, ".mp4"), (gif_path, ".gif")]:
+        if target and (target.suffix.lower() != suffix or target.resolve() == html_path.resolve()):
+            raise ValueError(f"Expected {suffix} output: {target}")
     if mp4_path is None and gif_path is None:
         default_name = "demo-canvas.mp4" if canvas_only else "demo.mp4"
         mp4_path = html_path.parent / default_name
@@ -114,18 +124,16 @@ def export_video(
 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
-        page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=scale)
+        page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=scale,
+                                service_workers="block")
         page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
         page.on("pageerror", lambda err: page_errors.append(str(err)))
 
-        page.goto(html_path.resolve().as_uri() + "?export=1", wait_until="load")
+        uri = html_path.resolve().as_uri() + "?export=1" + ("&canvas=1" if canvas_only else "")
+        offline(page, uri, console_errors)
+        page.goto(uri, wait_until="load")
         page.add_style_tag(content=FREEZE_CSS)
-        page.wait_for_function(
-            "() => window.__ALGO_PLAYER__ && typeof window.__ALGO_PLAYER__.seekProgress === 'function' && (!window.__ALGO_PLAYER__.getState || window.__ALGO_PLAYER__.getState().ready !== false)",
-            timeout=10000,
-        )
-        page.evaluate("() => document.fonts ? document.fonts.ready : Promise.resolve()")
-        page.evaluate("window.__ALGO_PLAYER__.pause && window.__ALGO_PLAYER__.pause()")
+        wait_for_player(page)
 
         # Determine duration (CLI > player.totalDuration() > sum(stepDurations()) > 24s)
         if duration is None:
@@ -140,7 +148,9 @@ def export_video(
                     return null;
                 }"""
             )
-            duration = float(player_dur) if player_dur and player_dur > 0 else 24.0
+            duration = float(player_dur) if player_dur is not None else 24.0
+        if not math.isfinite(duration) or duration <= 0:
+            raise ValueError("Invalid duration")
 
         clip_box = locate_canvas_clip(page) if canvas_only else None
         out_w = int(round((clip_box["width"] if clip_box else width) * scale))
@@ -149,7 +159,10 @@ def export_video(
         out_w -= out_w % 2
         out_h -= out_h % 2
 
-        total_frames = max(2, int(round(fps * duration)))
+        total_frames = int(round(fps * duration))
+        if total_frames < 2 or min(out_w, out_h) < 2:
+            raise ValueError("Need at least two frames and a 2x2 image")
+        encoded_duration = total_frames / fps
 
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp_mp4 = Path(tmpdir) / "encoded.mp4"
@@ -228,7 +241,7 @@ def export_video(
                 raise RuntimeError(f"FFmpeg MP4 encoding failed (code {ret}):\n{''.join(stderr_lines)[-1200:]}")
 
             # Verify decoded MP4 stream before atomic move
-            mp4_check = verify_media(ffmpeg, tmp_mp4)
+            mp4_check = verify_media(ffmpeg, tmp_mp4, (out_w, out_h), total_frames, fps, encoded_duration)
 
             if mp4_path:
                 final_mp4 = mp4_path.resolve()
@@ -242,8 +255,10 @@ def export_video(
             if gif_path:
                 tmp_gif = Path(tmpdir) / "encoded.gif"
                 g_w = min(gif_width, out_w)
+                g_h = max(1, math.floor(g_w * out_h / out_w + 0.5))
+                gif_frames = max(1, math.floor(encoded_duration * gif_fps + 0.5))
                 vf = (
-                    f"fps={gif_fps},scale={g_w}:-1:flags=lanczos,"
+                    f"fps={gif_fps},scale={g_w}:{g_h}:flags=lanczos,"
                     "split[s0][s1];[s0]palettegen=max_colors=128:stats_mode=diff[p];"
                     "[s1][p]paletteuse=dither=bayer:bayer_scale=3"
                 )
@@ -254,7 +269,7 @@ def export_video(
                 )
                 if gproc.returncode != 0:
                     raise RuntimeError(f"FFmpeg GIF encoding failed:\n{gproc.stderr[-1200:]}")
-                gif_check = verify_media(ffmpeg, tmp_gif)
+                gif_check = verify_media(ffmpeg, tmp_gif, (g_w, g_h), gif_frames, gif_fps, encoded_duration)
                 final_gif = gif_path.resolve()
                 final_gif.parent.mkdir(parents=True, exist_ok=True)
                 tmp_gfinal = final_gif.with_suffix(".tmp.gif")

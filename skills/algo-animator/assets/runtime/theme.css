@@ -1,0 +1,55 @@
+:root {
+  --ink:#132e47; --muted:#47617a; --accent:#184fa6; --rule:#dce6ee;
+  color:var(--ink); background:#edf2f7;
+  font:16px "Segoe UI","Microsoft YaHei",sans-serif;
+  font-variant-numeric:tabular-nums;
+}
+* {box-sizing:border-box}
+body {margin:0; display:grid; place-items:center; height:100dvh}
+main {
+  width:min(100vw, 177.77778dvh); aspect-ratio:16/9; container-type:inline-size;
+  background:white; display:grid; grid-template-rows:auto minmax(0,1fr) auto;
+}
+header,footer,section {margin-inline:3.6cqw}
+header,.controls,article,nav,figure {display:flex; align-items:center}
+header {height:6.5cqw; border-bottom:1px solid var(--rule); justify-content:space-between; gap:2cqw}
+strong {font-size:2.05cqw}
+#counter,time {color:var(--muted); font-size:1.24cqw; white-space:nowrap}
+section {display:grid; min-height:0; padding-block:1.7cqw; gap:1.1cqw}
+.academic {grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); grid-template-rows:minmax(0,1fr); gap:2.5cqw}
+figure {margin:0; min-width:0; min-height:0; flex-direction:column}
+canvas {display:block; flex:1; width:100%; min-height:0; height:0}
+article {gap:1.4cqw; justify-content:space-between; min-width:0}
+.academic article {flex-direction:column; align-items:flex-start; align-self:center; border-left:1px solid var(--rule); padding:1cqw 0 1cqw 2.4cqw}
+.lecture,.comparison {grid-template-rows:auto minmax(0,1fr) auto}
+.pair {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:minmax(0,1fr)}
+.pair figure+figure {border-left:1px solid var(--rule)}
+figcaption {font-weight:600; color:var(--accent); font-size:1.55cqw}
+h1,p {margin:0; overflow-wrap:anywhere}
+h1 {font-size:2.35cqw; line-height:1.35}
+p {font-size:1.56cqw; line-height:1.65; color:var(--muted); white-space:pre-line}
+.formula-box {font:1.8cqw "Cambria Math","Times New Roman","Microsoft YaHei",serif; color:var(--accent); max-width:100%; flex:none}
+.formula-box:empty,.lecture article:has(p:empty):has(.formula-box:empty) {display:none}
+.fraction {display:inline-grid; text-align:center; vertical-align:middle; line-height:1.45}
+.fraction span+span {border-top:1px solid}
+nav {gap:.45cqw; padding-block:1cqw; align-items:stretch}
+button,input,select {cursor:pointer; color:inherit; font:inherit; border:0; background:transparent; accent-color:var(--accent)}
+button:hover,select:hover {color:var(--accent)}
+button:disabled {opacity:.42; cursor:default}
+nav>* {padding:.67cqw .1cqw 0; position:relative; flex:1; text-align:left; min-width:0; color:var(--muted); font-size:1.16cqw; overflow-wrap:anywhere}
+nav>*::before {position:absolute; content:""; inset:0 0 auto; height:.28cqw; background:linear-gradient(to right,var(--accent) var(--fill),var(--rule) var(--fill))}
+nav [aria-current=step] {color:var(--accent); font-weight:bold}
+.controls {gap:1cqw; font-size:1.25cqw; height:4.3cqw; padding-bottom:.9cqw}
+#play {background:var(--accent); color:white; border-radius:.45cqw; min-width:5.5cqw; padding:.52cqw}
+#seek {flex:1; min-width:0; margin:0}
+.movie [data-interactive], .plain header, .plain footer, .plain figcaption {display:none}
+.movie * {transition:none!important; animation:none!important}
+.plain main {grid-template-rows:minmax(0,1fr)}
+.plain section {margin:0; padding:0; grid-template-rows:minmax(0,1fr)}
+.canvas-only {grid-template-rows:minmax(0,1fr)}
+.crop article,.crop h1 {display:none}
+.crop section {grid-template-rows:minmax(0,1fr)}
+[data-mode=quick] nav>* {font-size:0; padding:.2cqw 0 0}
+[data-mode=quick] nav {padding-block:.8cqw}
+[data-mode=quick]:not(.movie) nav>* {font-size:1.15cqw; padding-top:.6cqw}
+#variant {max-width:22cqw}
